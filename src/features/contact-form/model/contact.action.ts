@@ -62,8 +62,19 @@ export async function contactFormAction(
     headersList.get("x-real-ip") ??
     "unknown";
 
-  const { success } = await contactRateLimit.limit(ip);
-  if (!success) {
+  console.info(
+    `[contact] step=start ip=${ip} locale=${locale} email=${data.email}`,
+  );
+
+  let rateLimitAllowed = true;
+  try {
+    const { success } = await contactRateLimit.limit(ip);
+    rateLimitAllowed = success;
+  } catch (err) {
+    console.error("[contact] step=rate_limit error:", err);
+  }
+  if (!rateLimitAllowed) {
+    console.warn(`[contact] step=rate_limit blocked ip=${ip}`);
     return { ok: false, error: rateLimited[locale] };
   }
 
@@ -78,25 +89,25 @@ export async function contactFormAction(
       },
     );
   } catch (err) {
-    console.error("[contact] backend POST network error:", err);
+    console.error("[contact] step=persist network error:", err);
     return { ok: false, error: errors[locale] };
   }
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     console.error(
-      `[contact] backend POST ${response.status} ${response.statusText}:`,
-      body,
+      `[contact] step=persist failed ${response.status} ${response.statusText}: ${body}`,
     );
     return { ok: false, error: errors[locale] };
   }
+  console.info("[contact] step=persist ok");
 
-  // Message is persisted. Side effects must not fail the whole action — a
-  // broken Gmail cred or a misconfigured Telegram bot used to throw out of
-  // the Promise.all below and roll the user back to a generic error toast
-  // even though their message was already in the DB.
+  // Message is persisted. Side effects (email + Telegram) must not fail the
+  // whole action — a broken Gmail cred or a misconfigured Telegram bot
+  // would otherwise look to the user like their message never arrived even
+  // though it's already in the DB.
   try {
-    await sendEmail({
+    const emailResult = await sendEmail({
       adminData: data,
       userEmail: data.email,
       adminSubject: data.theme || "New Message — Identity Foundation",
@@ -104,15 +115,22 @@ export async function contactFormAction(
       adminTemplate: EmailContactTemplate,
       userTemplate: userTemplates[locale],
     });
+    console.info(
+      `[contact] step=email adminOk=${emailResult.adminOk} userOk=${emailResult.userOk}`,
+    );
   } catch (err) {
-    console.error("[contact] sendEmail failed:", err);
+    console.error("[contact] step=email crashed:", err);
   }
 
   try {
-    await sendTelegramMessage(contacnTelegramTemplate(data));
+    const tgResult = await sendTelegramMessage(contacnTelegramTemplate(data));
+    console.info(
+      `[contact] step=telegram ok=${tgResult.ok} reason=${tgResult.reason ?? "-"}`,
+    );
   } catch (err) {
-    console.error("[contact] sendTelegramMessage failed:", err);
+    console.error("[contact] step=telegram crashed:", err);
   }
 
+  console.info(`[contact] step=complete email=${data.email}`);
   return { ok: true };
 }

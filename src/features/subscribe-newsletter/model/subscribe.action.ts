@@ -45,7 +45,9 @@ const rateLimited = {
 
 const subscribeSchema = z.object({
   email: z.email(),
-  phone: z.string().min(6),
+  // Phone is normalised to +<digits> before parsing; client already does the
+  // same, this is a defence in depth for direct API callers.
+  phone: z.string().regex(/^\+?[0-9]{7,15}$/, "invalid phone"),
 });
 
 const subscribeRateLimit = createRateLimit(
@@ -62,6 +64,8 @@ const escapeHtml = (value: string) =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
+const normalisePhone = (raw: string) => raw.replace(/[\s\-()]/g, "");
+
 export async function subscribeAction(
   formData: EmailSubscribeShemaType,
   locale: "ru" | "en" | "hy",
@@ -70,6 +74,9 @@ export async function subscribeAction(
   error?: string;
   returnUrl?: string;
   telegramLink?: string;
+  // Non-blocking failures (admin email didn't land, Telegram bot broken, …).
+  // The subscription itself still succeeded — ops uses this for alerting.
+  warnings?: string[];
 }> {
   const headersList = await headers();
   const ip =
@@ -77,49 +84,63 @@ export async function subscribeAction(
     headersList.get("x-real-ip") ??
     "unknown";
 
-  const { success } = await subscribeRateLimit.limit(ip);
+  console.info(
+    `[subscribe] step=start ip=${ip} locale=${locale} email=${formData?.email ?? "<empty>"}`,
+  );
 
-  if (!success) {
-    // Previously this path threw — the client then showed a generic failure
-    // toast with no hint about rate limiting. Return a structured response
-    // so the user sees the actual reason.
+  // ── step 1: rate limit ────────────────────────────────────────────────
+  let rateLimitAllowed = true;
+  try {
+    const { success } = await subscribeRateLimit.limit(ip);
+    rateLimitAllowed = success;
+  } catch (err) {
+    // Upstash misconfigured (bad URL/token) — log and fall open so the user
+    // isn't blocked by infra config. The abuse window is small compared to
+    // keeping registration working.
+    console.error("[subscribe] step=rate_limit error:", err);
+  }
+  if (!rateLimitAllowed) {
+    console.warn(`[subscribe] step=rate_limit blocked ip=${ip}`);
     return { ok: false, error: rateLimited[locale] };
   }
 
+  // ── step 2: validate ──────────────────────────────────────────────────
+  const normalisedPhone = normalisePhone(formData?.phone ?? "");
   const parsed = subscribeSchema.safeParse({
-    email: formData.email,
-    phone: formData.phone,
+    email: formData?.email,
+    phone: normalisedPhone,
   });
 
   if (!parsed.success) {
-    console.error("[subscribe] validation failed:", parsed.error.flatten());
+    console.error(
+      "[subscribe] step=validate failed:",
+      parsed.error.flatten(),
+    );
     return { ok: false, error: errors[locale] };
   }
-
   const data = parsed.data;
+  console.info(
+    `[subscribe] step=validate ok email=${data.email} phone=${data.phone}`,
+  );
 
-  // Duplicate check: query the backend for this exact email instead of
-  // paging through everyone. The previous `fetchApi(EMAIL_SUBSCRIBE)` only
-  // returned the first page (Payload defaults to limit=10), so after a few
-  // dozen subscribers the check silently stopped detecting duplicates. Also,
-  // the old `some(email) && some(phone)` could false-positive a brand new
-  // user whenever their email AND their phone each matched *different*
-  // existing records.
+  // ── step 3: duplicate check (pre-POST, nice UX message) ───────────────
   try {
     const existing = await fetchApi(
       `${ApiRouts.EMAIL_SUBSCRIBE}?where[email][equals]=${encodeURIComponent(
         data.email,
       )}&limit=1`,
     );
-    if (Array.isArray(existing?.docs) && existing.docs.length > 0) {
+    const exists = Array.isArray(existing?.docs) && existing.docs.length > 0;
+    console.info(`[subscribe] step=duplicate_check exists=${exists}`);
+    if (exists) {
       return { ok: false, error: exist[locale] };
     }
   } catch (err) {
-    // Don't block the signup if the lookup itself fails — the backend
-    // enforces email uniqueness and will reject duplicates on POST.
-    console.error("[subscribe] duplicate lookup failed:", err);
+    // Non-blocking: backend will still enforce email uniqueness on POST.
+    console.error("[subscribe] step=duplicate_check error:", err);
   }
 
+  // ── step 4: persist (backend POST) ────────────────────────────────────
   let response: Response;
   try {
     response = await fetch(
@@ -131,26 +152,58 @@ export async function subscribeAction(
       },
     );
   } catch (err) {
-    console.error("[subscribe] backend POST network error:", err);
+    console.error("[subscribe] step=persist network error:", err);
     return { ok: false, error: errors[locale] };
   }
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     console.error(
-      `[subscribe] backend POST ${response.status} ${response.statusText}:`,
-      body,
+      `[subscribe] step=persist failed ${response.status} ${response.statusText}: ${body}`,
     );
+    // Payload returns a generic 500 "Something went wrong." on duplicate
+    // email with no indication that duplication is the cause. On any 5xx
+    // we re-run the duplicate lookup: if the record is there now, it was
+    // a race between step 3 and step 4 (or the client retried) and the
+    // honest answer to the user is "already subscribed", not a scary
+    // backend error.
+    if (response.status >= 500) {
+      try {
+        const recheck = await fetchApi(
+          `${ApiRouts.EMAIL_SUBSCRIBE}?where[email][equals]=${encodeURIComponent(
+            data.email,
+          )}&limit=1`,
+        );
+        if (Array.isArray(recheck?.docs) && recheck.docs.length > 0) {
+          console.info(
+            "[subscribe] step=persist 500 masked a duplicate — surfacing as 'already subscribed'",
+          );
+          return { ok: false, error: exist[locale] };
+        }
+      } catch (err) {
+        console.error("[subscribe] step=persist recheck error:", err);
+      }
+    }
     return { ok: false, error: errors[locale] };
   }
 
-  // Past this point the subscription is persisted. Side effects (welcome
-  // email, Telegram notification) must not fail the whole action and leave
-  // an orphaned record — we isolate each one so a broken Gmail cred or a
-  // misconfigured Telegram bot never looks to the user like the signup
-  // itself failed.
+  const createdId = await response
+    .clone()
+    .json()
+    .then((j) => j?.doc?.id)
+    .catch(() => undefined);
+  console.info(
+    `[subscribe] step=persist ok id=${createdId ?? "<unknown>"}`,
+  );
+
+  // From here on the subscription is persisted. Side effects must not fail
+  // the whole action and must not be allowed to silently rot — each failure
+  // gets its own log line and lands in `warnings` for operational alerting.
+  const warnings: string[] = [];
+
+  // ── step 5: emails (admin + user) ─────────────────────────────────────
   try {
-    await sendEmail({
+    const emailResult = await sendEmail({
       adminData: data,
       userEmail: data.email,
       adminSubject: "New Subscribe — Identity Foundation",
@@ -158,12 +211,19 @@ export async function subscribeAction(
       adminTemplate: EmailSubscribeTemplate,
       userTemplate: userTemplates[locale],
     });
+    console.info(
+      `[subscribe] step=email adminOk=${emailResult.adminOk} userOk=${emailResult.userOk}`,
+    );
+    if (!emailResult.adminOk) warnings.push("admin_email_failed");
+    if (!emailResult.userOk) warnings.push("user_email_failed");
   } catch (err) {
-    console.error("[subscribe] sendEmail failed:", err);
+    console.error("[subscribe] step=email crashed:", err);
+    warnings.push("email_crashed");
   }
 
+  // ── step 6: Telegram admin notification ───────────────────────────────
   try {
-    await sendTelegramMessage(
+    const tgResult = await sendTelegramMessage(
       [
         "<b>🎉 New Subscribe</b>",
         `📧 Email: ${escapeHtml(data.email)}`,
@@ -178,13 +238,25 @@ export async function subscribeAction(
         })}`,
       ].join("\n"),
     );
+    console.info(
+      `[subscribe] step=telegram ok=${tgResult.ok} reason=${tgResult.reason ?? "-"}`,
+    );
+    if (!tgResult.ok) {
+      warnings.push(`telegram_failed:${tgResult.reason ?? "unknown"}`);
+    }
   } catch (err) {
-    console.error("[subscribe] sendTelegramMessage failed:", err);
+    console.error("[subscribe] step=telegram crashed:", err);
+    warnings.push("telegram_crashed");
   }
+
+  console.info(
+    `[subscribe] step=complete email=${data.email} warnings=${warnings.join(",") || "none"}`,
+  );
 
   return {
     ok: true,
     returnUrl: "https://t.me/armenianid",
     telegramLink: "https://t.me/@ArmidNotifyBot",
+    warnings: warnings.length ? warnings : undefined,
   };
 }
