@@ -43,11 +43,11 @@ export const PostMeta: React.FC<Props> = (props) => {
             </span>
           </FadeInSection>
         )}
-        {data?.category && (
+        {data?.category && (data?.category?.name || data?.category?.title) && (
           <FadeInSection>
             <span className="flex items-center gap-1 leading-4 text-[14px] opacity-70 mb-2">
               <VideoIcon size={16} />
-              <span>{"titleCategory"}</span>
+              <span>{data?.category?.name ?? data?.category?.title}</span>
             </span>
           </FadeInSection>
         )}

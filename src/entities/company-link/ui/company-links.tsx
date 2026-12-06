@@ -29,7 +29,7 @@ export const CompanyLinks: React.FC<Props> = (props) => {
             target="_blank"
             href={link.url}
           >
-            {isContact && link.label.includes("email")
+            {isContact && link.label.includes("e-mail")
               ? "armidfound@gmail.com"
               : link.label}
           </a>

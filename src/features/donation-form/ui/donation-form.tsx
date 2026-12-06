@@ -291,7 +291,7 @@ export const DonationForm: React.FC<Props> = (props) => {
               disabled={isSubmitting}
               className="w-full py-2 font-medium font-montserat text-[12px] sm:text-[14px] tracking-[0.04em] leading-6"
             >
-              {isSubmitting ? "Processing..." : t("form.submit")}
+              {isSubmitting ? tForm("processing") : tForm("submit")}
             </Button>
           </FadeInSection>
         </form>

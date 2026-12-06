@@ -88,7 +88,7 @@
     }
   },
   "Map": {
-    "title": "ՃԱՆԱՉԵՆՔ ՀԱՅԱՍՏԱՆԸ",
+    "title": "DISCOVER ARMENIA",
     "provinceName": "",
     "km": "sq.km",
     "villages": "villages",
@@ -111,6 +111,7 @@
       "email": "Email",
       "card": "Card number",
       "submit": "Donate",
+      "processing": "Processing...",
       "emailRequired": "Email is required",
       "emailInvalid": "Email is invalid",
       "phoneRequired": "Phone number is required",

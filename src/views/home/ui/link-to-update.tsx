@@ -2,7 +2,7 @@
 import React from "react";
 import { cn } from "@/shared/lib/cn";
 import { FadeInSection } from "@/shared/ui";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useFoundationTabStore } from "@/features/foundation-tabs";

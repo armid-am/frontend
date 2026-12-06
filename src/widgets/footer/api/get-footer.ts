@@ -3,7 +3,7 @@ import { FooterDTO } from "../model/types";
 import { getLocale } from "next-intl/server";
 
 export const getFooter = async (): Promise<FooterDTO> => {
-  const locale = getLocale();
+  const locale = await getLocale();
   const data = await fetchApi(ApiRouts.FOOTER + `?locale=${locale}`, {
     next: { revalidate: 3600, tags: ["footer"] },
   });

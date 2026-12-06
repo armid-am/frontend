@@ -5,6 +5,7 @@ import { SocialLinks } from "@/entities/social-link";
 import { CompanyLinks } from "@/entities/company-link";
 import { getContact } from "../api/get-contact";
 import { ContactForm } from "@/features/contact-form";
+import { getLocale } from "next-intl/server";
 
 interface Props {
   className?: string;
@@ -12,7 +13,8 @@ interface Props {
 
 export const Contact: React.FC<Props> = async (props) => {
   const { className } = props;
-  const data = await getContact();
+  const locale = await getLocale();
+  const data = await getContact(locale);
   return (
     <div className={cn("", className)}>
       <Hero
