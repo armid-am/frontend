@@ -17,6 +17,10 @@ export const viewport: Viewport = {
   // an explicit color set. Plain "light" is treated as a preference and
   // these engines ignore it when the user has Force Dark / Night Mode on.
   colorScheme: "only light",
+  // Pairs with `color-scheme: only light` to tell Samsung Internet / Chrome
+  // Android that both the UI chrome tint AND the document are light — some
+  // builds use theme-color as a secondary hint for their dark-mode filter.
+  themeColor: "#ffffff",
 };
 export const metadata: Metadata = layoutMetadata;
 
