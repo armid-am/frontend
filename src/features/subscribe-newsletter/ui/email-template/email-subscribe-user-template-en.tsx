@@ -1,5 +1,5 @@
 export const EmailSubscribeTemplateUserEn = () => `
-  <div style={{ width: "100%", maxWidth: "500px", fontFamily: "Arial" }}>
+  <div style="width: 100%; max-width: 500px; font-family: Arial;">
     <p>
       Dear Community Member, we are pleased to inform you that you have
       successfully subscribed to our newsletter.

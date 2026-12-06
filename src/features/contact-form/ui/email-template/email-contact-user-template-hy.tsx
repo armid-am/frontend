@@ -1,5 +1,5 @@
 export const EmailContactTemplateUserHy = () => `
-  <div style={{ width: "100%", maxWidth: "500px", fontFamily: "Arial" }}>
+  <div style="width: 100%; max-width: 500px; font-family: Arial;">
     <p>Ուրախությամբ տեղեկացնում ենք, որ Ձեր նամակը հաջողությամբ ստացել ենք։</p>
     <p>
       «Ինքնություն» հիմնադրամի թիմը հնարավորինս շուտ կծանոթանա Ձեր

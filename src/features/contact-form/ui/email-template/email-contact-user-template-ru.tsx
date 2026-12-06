@@ -1,5 +1,5 @@
 export const EmailContactTemplateUserRu = () => `
-  <div style={{ width: "100%", maxWidth: "500px", fontFamily: "Arial" }}>
+  <div style="width: 100%; max-width: 500px; font-family: Arial;">
     <p>Рады сообщить, что ваше сообщение успешно получено.</p>
     <p>
       Команда фонда «Идентичность» рассмотрит ваше сообщение в ближайшее время и

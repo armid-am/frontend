@@ -11,7 +11,7 @@ export const EmailContactTemplate = ({
   fullName,
   message,
 }: EmailTemplateProps) => `
-  <table style={{ width: "100%", maxWidth: "500px", fontFamily: "Arial" }}>
+  <table style="width: 100%; max-width: 500px; font-family: Arial;">
     <tbody>
       <tr>
         <td>

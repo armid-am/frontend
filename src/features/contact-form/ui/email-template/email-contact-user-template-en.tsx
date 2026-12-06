@@ -1,14 +1,11 @@
 export const EmailContactTemplateUserEn = () => `
-  <div style={{ width: "100%", maxWidth: "500px", fontFamily: "Arial" }}>
+  <div style="width: 100%; max-width: 500px; font-family: Arial;">
+    <p>We are glad to inform you that your message has been received.</p>
     <p>
-      We are pleased to inform you that you have successfully subscribed to our
-      newsletter.
+      The team at the Identity Foundation will review your message and get back
+      to you as soon as possible.
     </p>
-    <p>
-      This will allow you to be among the first to learn about the progress of
-      documenting Armenian culture, new films, and other important initiatives.
-    </p>
-    <p>We are grateful for your trust and supportive presence.</p>
+    <p>Thank you for your trust and interest.</p>
     <p>Sincerely, Identity Foundation</p>
   </div>
 `;
