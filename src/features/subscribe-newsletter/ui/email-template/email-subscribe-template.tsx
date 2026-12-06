@@ -1,3 +1,5 @@
+import { escapeHtml } from "@/shared/lib/email";
+
 interface EmailTemplateProps {
   email: string;
   phone: string;
@@ -17,13 +19,13 @@ export const EmailSubscribeTemplate = ({
 
       <tr>
         <td>
-          <strong>📧 Email:</strong> ${email}
+          <strong>📧 Email:</strong> ${escapeHtml(email)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>📱 Phone:</strong> ${phone}
+          <strong>📱 Phone:</strong> ${escapeHtml(phone)}
         </td>
       </tr>
 

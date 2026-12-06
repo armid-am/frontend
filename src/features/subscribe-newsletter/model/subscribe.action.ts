@@ -25,6 +25,12 @@ const subjects = {
   hy: "📩 Դուք միացաք «Ինքնություն» հիմնադրամի տեղեկագրին",
 };
 
+const failSubjects = {
+  ru: "⚠️ Не удалось оформить подписку — Фонд «Идентичность»",
+  en: "⚠️ Subscription Could Not Be Completed — Identity Foundation",
+  hy: "⚠️ Բաժանորդագրումը չհաջողվեց — «Ինքնություն» հիմնադրամ",
+};
+
 const errors = {
   ru: "Ваша подписка не удалась. Пожалуйста, попробуйте ещё раз",
   en: "Your subscription failed. please try again",
@@ -58,13 +64,39 @@ const subscribeRateLimit = createRateLimit(
 // Telegram HTML mode treats these characters as markup; escape them before
 // interpolating user input so a stray `<` or `&` in an email never causes a
 // 400 that would bubble up and kill the whole subscription flow.
-const escapeHtml = (value: string) =>
+const escapeTelegramHtml = (value: string) =>
   value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
 const normalisePhone = (raw: string) => raw.replace(/[\s\-()]/g, "");
+
+// Best-effort "we couldn't save your subscription" notification. Runs after
+// persist has already failed so a secondary error here must not crash the
+// outer action — we just log and carry on. Admin also gets a copy so ops
+// can see server-side failures in their inbox, not only in logs.
+async function sendSubscribeFailureEmail(
+  email: string,
+  phone: string,
+  locale: "ru" | "en" | "hy",
+) {
+  try {
+    const result = await sendEmail({
+      adminData: { email, phone },
+      userEmail: email,
+      adminSubject: "⚠️ FAILED Subscribe — Identity Foundation",
+      userSubject: failSubjects[locale],
+      adminTemplate: EmailSubscribeTemplate,
+      userTemplate: () => userTemplates[locale]({ status: "fail" }),
+    });
+    console.info(
+      `[subscribe] step=fail_email adminOk=${result.adminOk} userOk=${result.userOk}`,
+    );
+  } catch (err) {
+    console.error("[subscribe] step=fail_email crashed:", err);
+  }
+}
 
 export async function subscribeAction(
   formData: EmailSubscribeShemaType,
@@ -153,6 +185,7 @@ export async function subscribeAction(
     );
   } catch (err) {
     console.error("[subscribe] step=persist network error:", err);
+    await sendSubscribeFailureEmail(data.email, data.phone, locale);
     return { ok: false, error: errors[locale] };
   }
 
@@ -184,6 +217,7 @@ export async function subscribeAction(
         console.error("[subscribe] step=persist recheck error:", err);
       }
     }
+    await sendSubscribeFailureEmail(data.email, data.phone, locale);
     return { ok: false, error: errors[locale] };
   }
 
@@ -209,7 +243,7 @@ export async function subscribeAction(
       adminSubject: "New Subscribe — Identity Foundation",
       userSubject: subjects[locale],
       adminTemplate: EmailSubscribeTemplate,
-      userTemplate: userTemplates[locale],
+      userTemplate: () => userTemplates[locale]({ status: "success" }),
     });
     console.info(
       `[subscribe] step=email adminOk=${emailResult.adminOk} userOk=${emailResult.userOk}`,
@@ -226,8 +260,8 @@ export async function subscribeAction(
     const tgResult = await sendTelegramMessage(
       [
         "<b>🎉 New Subscribe</b>",
-        `📧 Email: ${escapeHtml(data.email)}`,
-        `📱 Phone: ${escapeHtml(data.phone)}`,
+        `📧 Email: ${escapeTelegramHtml(data.email)}`,
+        `📱 Phone: ${escapeTelegramHtml(data.phone)}`,
         `🕒 Date: ${new Date().toLocaleString("ru-RU", {
           timeZone: "Asia/Yerevan",
           day: "2-digit",

@@ -1,8 +1,11 @@
+import { escapeHtml } from "@/shared/lib/email";
+
 interface EmailTemplateProps {
   email: string;
   phone: string;
   fullName: string;
   message?: string;
+  theme?: string;
 }
 
 export const EmailContactTemplate = ({
@@ -10,6 +13,7 @@ export const EmailContactTemplate = ({
   phone,
   fullName,
   message,
+  theme,
 }: EmailTemplateProps) => `
   <table style="width: 100%; max-width: 500px; font-family: Arial;">
     <tbody>
@@ -19,27 +23,37 @@ export const EmailContactTemplate = ({
         </td>
       </tr>
 
+      ${
+        theme
+          ? `<tr>
+        <td>
+          <strong>📝 Theme:</strong> ${escapeHtml(theme)}
+        </td>
+      </tr>`
+          : ""
+      }
+
       <tr>
         <td>
-          <strong>📧 Email:</strong> ${email}
+          <strong>📧 Email:</strong> ${escapeHtml(email)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>📱 Phone:</strong> ${phone}
+          <strong>📱 Phone:</strong> ${escapeHtml(phone)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>👤 Full name:</strong> ${fullName}
+          <strong>👤 Full name:</strong> ${escapeHtml(fullName)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>💬 Message:</strong> ${message}
+          <strong>💬 Message:</strong> ${escapeHtml(message)}
         </td>
       </tr>
 

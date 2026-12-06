@@ -24,6 +24,12 @@ const subjects = {
   hy: "📨 Նամակը ստացել ենք",
 };
 
+const failSubjects = {
+  ru: "⚠️ Не удалось доставить ваше сообщение — Фонд «Идентичность»",
+  en: "⚠️ Your Message Could Not Be Delivered — Identity Foundation",
+  hy: "⚠️ Ձեր նամակը չհաջողվեց առաքել — «Ինքնություն» հիմնադրամ",
+};
+
 const errors = {
   ru: "Не удалось отправить сообщение. Пожалуйста, попробуйте ещё раз",
   en: "Message not sent. Please try again",
@@ -40,6 +46,30 @@ const contactRateLimit = createRateLimit(
   "contact",
   Ratelimit.slidingWindow(10, "10 m"),
 );
+
+// Best-effort "we couldn't deliver your message" notification after a failed
+// persist. Must not throw — if SMTP itself is the thing that's broken, the
+// outer action should still complete and return the error to the UI.
+async function sendContactFailureEmail(
+  data: ContactFormSchemaType,
+  locale: "ru" | "en" | "hy",
+) {
+  try {
+    const result = await sendEmail({
+      adminData: data,
+      userEmail: data.email,
+      adminSubject: "⚠️ FAILED Contact — Identity Foundation",
+      userSubject: failSubjects[locale],
+      adminTemplate: EmailContactTemplate,
+      userTemplate: () => userTemplates[locale]({ status: "fail" }),
+    });
+    console.info(
+      `[contact] step=fail_email adminOk=${result.adminOk} userOk=${result.userOk}`,
+    );
+  } catch (err) {
+    console.error("[contact] step=fail_email crashed:", err);
+  }
+}
 
 export async function contactFormAction(
   data: ContactFormSchemaType,
@@ -90,6 +120,7 @@ export async function contactFormAction(
     );
   } catch (err) {
     console.error("[contact] step=persist network error:", err);
+    await sendContactFailureEmail(data, locale);
     return { ok: false, error: errors[locale] };
   }
 
@@ -98,6 +129,7 @@ export async function contactFormAction(
     console.error(
       `[contact] step=persist failed ${response.status} ${response.statusText}: ${body}`,
     );
+    await sendContactFailureEmail(data, locale);
     return { ok: false, error: errors[locale] };
   }
   console.info("[contact] step=persist ok");
@@ -113,7 +145,7 @@ export async function contactFormAction(
       adminSubject: data.theme || "New Message — Identity Foundation",
       userSubject: subjects[locale],
       adminTemplate: EmailContactTemplate,
-      userTemplate: userTemplates[locale],
+      userTemplate: () => userTemplates[locale]({ status: "success" }),
     });
     console.info(
       `[contact] step=email adminOk=${emailResult.adminOk} userOk=${emailResult.userOk}`,

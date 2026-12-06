@@ -1,3 +1,5 @@
+import { escapeHtml } from "@/shared/lib/email";
+
 interface EmailTemplateProps {
   email: string;
   phone: string;
@@ -26,31 +28,31 @@ export const EmailDonorTemplate = ({
       </tr>
       <tr>
         <td>
-          <strong>👤 Full name:</strong> ${fullName}
+          <strong>👤 Full name:</strong> ${escapeHtml(fullName)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>📧 Email:</strong> ${email}
+          <strong>📧 Email:</strong> ${escapeHtml(email)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>📱 Phone:</strong> ${phone}
+          <strong>📱 Phone:</strong> ${escapeHtml(phone)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>💰 Amount:</strong> ${money} ${currency}
+          <strong>💰 Amount:</strong> ${escapeHtml(money)} ${escapeHtml(currency)}
         </td>
       </tr>
 
       <tr>
         <td>
-          <strong>📊 Status:</strong> ${donate}
+          <strong>📊 Status:</strong> ${escapeHtml(donate)}
         </td>
       </tr>
 
