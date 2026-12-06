@@ -39,6 +39,7 @@ export const DonationForm: React.FC<Props> = (props) => {
   const [anonimCheck, setAnonimChecked] = React.useState(false);
   const t = useTranslations("Donation");
   const tForm = useTranslations("Donation.form");
+  const locale = useLocale();
   const form = useForm({
     resolver: zodResolver(donationSendSchema(tForm)),
     defaultValues: {
@@ -72,12 +73,15 @@ export const DonationForm: React.FC<Props> = (props) => {
     setIsSubmitting(true);
 
     try {
-      const result = await donateAction({
-        ...formData,
-        date: new Date(),
-        isAnonimous: formData.isAnonimous ? "yes" : "no",
-        money: Math.round(currencyChange * formData.money).toString(),
-      });
+      const result = await donateAction(
+        {
+          ...formData,
+          date: new Date(),
+          isAnonimous: formData.isAnonimous ? "yes" : "no",
+          money: Math.round(currencyChange * formData.money).toString(),
+        },
+        locale,
+      );
       if (result) {
         localStorage.setItem(
           "donor",
@@ -106,7 +110,6 @@ export const DonationForm: React.FC<Props> = (props) => {
     "/mastercard.png",
     "/visa.png",
   ];
-  const locale = useLocale();
 
   return (
     <FormProvider {...form}>
