@@ -29,7 +29,13 @@ export const useContactForm = () => {
 
   const onSubmit = async (data: ContactFormSchemaType) => {
     try {
-      await contactFormAction({ ...data }, locale);
+      const res = await contactFormAction({ ...data }, locale);
+      if (!res.ok) {
+        toast.error(res?.error || t("messagePopup.fail"));
+        // Keep the inputs intact so the user can correct them instead of
+        // retyping everything after a rate-limit / network hit.
+        return;
+      }
       toast.success(t("messagePopup.success"), {
         style: {
           paddingInline: "16px",
@@ -39,11 +45,10 @@ export const useContactForm = () => {
         icon: "🎉",
         duration: 8000,
       });
-    } catch (error: any) {
-      console.log(error);
-      toast.error(t("messagePopup.fail"));
-    } finally {
       form.reset();
+    } catch (error: any) {
+      console.error("[contact] client submit failed:", error);
+      toast.error(t("messagePopup.fail"));
     }
   };
 

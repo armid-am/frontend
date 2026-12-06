@@ -18,6 +18,7 @@ const userTemplates = {
   en: EmailSubscribeTemplateUserEn,
   hy: EmailSubscribeTemplateUserHy,
 };
+
 const subjects = {
   ru: "📩 Вы подписались на рассылку фонда «Идентичность»",
   en: "📩 You Have Joined the Identity Foundation Newsletter",
@@ -36,6 +37,12 @@ const exist = {
   hy: "Ձեր բաժանորդագրությունը առկա հաջողվել է",
 };
 
+const rateLimited = {
+  ru: "Слишком много запросов. Пожалуйста, попробуйте позже",
+  en: "Too many requests. Please try again later.",
+  hy: "Չափից շատ հարցումներ: Խնդրում ենք փորձել ավելի ուշ:",
+};
+
 const subscribeSchema = z.object({
   email: z.email(),
   phone: z.string().min(6),
@@ -45,6 +52,15 @@ const subscribeRateLimit = createRateLimit(
   "subscribe",
   Ratelimit.slidingWindow(10, "10 m"),
 );
+
+// Telegram HTML mode treats these characters as markup; escape them before
+// interpolating user input so a stray `<` or `&` in an email never causes a
+// 400 that would bubble up and kill the whole subscription flow.
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 
 export async function subscribeAction(
   formData: EmailSubscribeShemaType,
@@ -64,67 +80,107 @@ export async function subscribeAction(
   const { success } = await subscribeRateLimit.limit(ip);
 
   if (!success) {
-    throw new Error("Too many requests. Please try again later.");
+    // Previously this path threw — the client then showed a generic failure
+    // toast with no hint about rate limiting. Return a structured response
+    // so the user sees the actual reason.
+    return { ok: false, error: rateLimited[locale] };
   }
 
-  const email = formData.email as string;
-  const phone = formData.phone as string;
-
-  const data = subscribeSchema.parse({
-    email,
-    phone,
+  const parsed = subscribeSchema.safeParse({
+    email: formData.email,
+    phone: formData.phone,
   });
 
-  const currentSubscribe = await fetchApi(ApiRouts.EMAIL_SUBSCRIBE);
-
-  const isSubscribe =
-    currentSubscribe.docs.some((item: any) => item.email === data.email) &&
-    currentSubscribe.docs.some((item: any) => item.phone === data.phone);
-
-  if (isSubscribe) {
-    return { ok: false, error: exist[locale] };
-  }
-
-  const response = await fetch(
-    (process.env.NEXT_PUBLIC_API_URL as string) + ApiRouts.EMAIL_SUBSCRIBE,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        ...data,
-        locale,
-      }),
-    },
-  );
-
-  if (!response.ok) {
+  if (!parsed.success) {
+    console.error("[subscribe] validation failed:", parsed.error.flatten());
     return { ok: false, error: errors[locale] };
   }
 
-  await sendEmail({
-    adminData: data,
-    userEmail: data.email,
-    adminSubject: "New Subscribe — Identity Foundation",
-    userSubject: subjects[locale],
-    adminTemplate: EmailSubscribeTemplate,
-    userTemplate: userTemplates[locale],
-  });
-  // sendTelegramMessage(subscribeTelegramTemplate(data));
-  await sendTelegramMessage(`
-    <b>🎉 New Subscribe</b>
-    📧 Email: ${data.email}
-    📱  Phone: ${data.phone}
-    🕒 Date:  ${new Date().toLocaleString("ru-RU", {
-      timeZone: "Asia/Yerevan",
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })}
-  `);
+  const data = parsed.data;
+
+  // Duplicate check: query the backend for this exact email instead of
+  // paging through everyone. The previous `fetchApi(EMAIL_SUBSCRIBE)` only
+  // returned the first page (Payload defaults to limit=10), so after a few
+  // dozen subscribers the check silently stopped detecting duplicates. Also,
+  // the old `some(email) && some(phone)` could false-positive a brand new
+  // user whenever their email AND their phone each matched *different*
+  // existing records.
+  try {
+    const existing = await fetchApi(
+      `${ApiRouts.EMAIL_SUBSCRIBE}?where[email][equals]=${encodeURIComponent(
+        data.email,
+      )}&limit=1`,
+    );
+    if (Array.isArray(existing?.docs) && existing.docs.length > 0) {
+      return { ok: false, error: exist[locale] };
+    }
+  } catch (err) {
+    // Don't block the signup if the lookup itself fails — the backend
+    // enforces email uniqueness and will reject duplicates on POST.
+    console.error("[subscribe] duplicate lookup failed:", err);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      (process.env.NEXT_PUBLIC_API_URL as string) + ApiRouts.EMAIL_SUBSCRIBE,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...data, locale }),
+      },
+    );
+  } catch (err) {
+    console.error("[subscribe] backend POST network error:", err);
+    return { ok: false, error: errors[locale] };
+  }
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    console.error(
+      `[subscribe] backend POST ${response.status} ${response.statusText}:`,
+      body,
+    );
+    return { ok: false, error: errors[locale] };
+  }
+
+  // Past this point the subscription is persisted. Side effects (welcome
+  // email, Telegram notification) must not fail the whole action and leave
+  // an orphaned record — we isolate each one so a broken Gmail cred or a
+  // misconfigured Telegram bot never looks to the user like the signup
+  // itself failed.
+  try {
+    await sendEmail({
+      adminData: data,
+      userEmail: data.email,
+      adminSubject: "New Subscribe — Identity Foundation",
+      userSubject: subjects[locale],
+      adminTemplate: EmailSubscribeTemplate,
+      userTemplate: userTemplates[locale],
+    });
+  } catch (err) {
+    console.error("[subscribe] sendEmail failed:", err);
+  }
+
+  try {
+    await sendTelegramMessage(
+      [
+        "<b>🎉 New Subscribe</b>",
+        `📧 Email: ${escapeHtml(data.email)}`,
+        `📱 Phone: ${escapeHtml(data.phone)}`,
+        `🕒 Date: ${new Date().toLocaleString("ru-RU", {
+          timeZone: "Asia/Yerevan",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`,
+      ].join("\n"),
+    );
+  } catch (err) {
+    console.error("[subscribe] sendTelegramMessage failed:", err);
+  }
 
   return {
     ok: true,

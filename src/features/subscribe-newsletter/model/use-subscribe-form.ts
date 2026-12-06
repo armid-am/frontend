@@ -33,7 +33,9 @@ export const useSubscribeForm = () => {
           toast.error(res?.error || t("messagePopup.fail"), {
             position: "bottom-right",
           });
-          return; // форму не сбрасываем, чтобы пользователь мог исправить данные
+          // Keep the inputs intact so the user can correct them instead of
+          // retyping everything after a rate-limit / duplicate / network hit.
+          return;
         }
         toast.success(t("messagePopup.success"), {
           position: !isMobile ? "bottom-center" : "bottom-right",
@@ -45,15 +47,14 @@ export const useSubscribeForm = () => {
           },
           duration: 8000,
         });
+        form.reset();
 
         setTimeout(() => {
           window.open(res.returnUrl, "_blank");
         }, 3000);
       } catch (e: any) {
-        console.log(e);
+        console.error("[subscribe] client submit failed:", e);
         toast.error(t("messagePopup.fail"), { position: "bottom-right" });
-      } finally {
-        form.reset();
       }
     });
   };
