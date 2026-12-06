@@ -146,7 +146,11 @@ input[type="number"] {
 }
 
 :root {
-  color-scheme: light;
+  /* "only light" (not just "light") stops Chrome Android / Samsung Internet
+     / MIUI / in-app webviews from selectively inverting text that doesn't
+     have an explicit color set. Plain "light" is only a preference and
+     these engines ignore it when the user has Force Dark / Night Mode on. */
+  color-scheme: only light;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);

@@ -12,7 +12,11 @@ import { layoutMetadata } from "@/shared/lib/metadata";
 import { MenuShareLinks } from "@/entities/share-link";
 
 export const viewport: Viewport = {
-  colorScheme: "light",
+  // "only light" (not just "light") stops Chrome Android / Samsung Internet /
+  // MIUI / in-app webviews from selectively inverting text that doesn't have
+  // an explicit color set. Plain "light" is treated as a preference and
+  // these engines ignore it when the user has Force Dark / Night Mode on.
+  colorScheme: "only light",
 };
 export const metadata: Metadata = layoutMetadata;
 
